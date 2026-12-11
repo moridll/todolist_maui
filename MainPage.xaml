@@ -1,0 +1,277 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:todolist.ViewModels"
+             xmlns:converters="clr-namespace:todolist.Converters"
+             x:Class="todolist.MainPage"
+             Title="Task List"
+              x:Name="self"
+              BackgroundColor="{StaticResource PageBg}">
+
+    <ContentPage.Resources>
+        <converters:BoolToColorConverter x:Key="BoolToColorConverter" />
+        <converters:StringToColorConverter x:Key="StringToColorConverter" />
+        <converters:NullToBoolConverter x:Key="NullToBoolConverter" />
+    </ContentPage.Resources>
+
+    <Grid RowDefinitions="*,Auto">
+
+        <ScrollView Grid.Row="0">
+            <StackLayout Padding="16" Spacing="16">
+
+                <!-- New Task Form -->
+                <Border BackgroundColor="White"
+                        Stroke="Gray"
+                        StrokeShape="RoundRectangle4"
+                        Padding="16">
+                    <StackLayout Spacing="8">
+                        <Label Text="New Task"
+                               FontSize="18"
+                               FontAttributes="Bold"
+                               TextColor="{StaticResource TitleText}"/>
+                        <Entry Text="{Binding NewTaskTitle}"
+                               Placeholder="Task title..."
+                               FontSize="14"/>
+                        <Entry Text="{Binding NewTaskDescription}"
+                               Placeholder="Description (optional)"
+                               FontSize="14"/>
+                        <StackLayout Orientation="Horizontal" Spacing="16">
+                            <StackLayout VerticalOptions="Center" Spacing="2">
+                                <Label Text="Color"
+                                       FontSize="12"
+                                       TextColor="Gray"/>
+                                <Picker ItemsSource="{Binding ColorNames}"
+                                        SelectedItem="{Binding NewTaskColor, Mode=TwoWay}"
+                                        TextColor="Gray"
+                                        WidthRequest="140"/>
+                            </StackLayout>
+                            <StackLayout VerticalOptions="Center" Spacing="2">
+                                <Label Text="Due Date"
+                                       FontSize="12"
+                                       TextColor="Gray"/>
+                                <DatePicker Date="{Binding NewTaskDueDate, Mode=TwoWay}"
+                                            TextColor="Gray"
+                                            Format="MM/dd/yyyy"
+                                            WidthRequest="140"/>
+                            </StackLayout>
+                        </StackLayout>
+                        <Button Text="Add Task"
+                                Command="{Binding AddTaskCommand}"
+                                BackgroundColor="{StaticResource ActionBlue}"
+                                TextColor="White"
+                                CornerRadius="6"
+                                HeightRequest="40"/>
+                    </StackLayout>
+                </Border>
+
+                <!-- Filter Row -->
+                <StackLayout Orientation="Horizontal" Spacing="8">
+                    <Entry Text="{Binding FilterText}"
+                           Placeholder="Filter tasks..."
+                           HorizontalOptions="FillAndExpand"
+                           FontSize="14"/>
+                    <Button Text="Filter"
+                            Command="{Binding FilterTasksCommand}"
+                            BackgroundColor="{StaticResource NeutralGray}"
+                            TextColor="White"
+                            CornerRadius="6"
+                            HeightRequest="40"
+                            WidthRequest="80"/>
+                </StackLayout>
+
+                <!-- Task List -->
+                <CollectionView ItemsSource="{Binding Tasks}"
+                                SelectionMode="Single"
+                                SelectedItem="{Binding SelectedTask, Mode=TwoWay}">
+                    <CollectionView.ItemTemplate>
+                        <DataTemplate>
+                            <Border Padding="12"
+                                    Stroke="Gray"
+                                    StrokeShape="RoundRectangle6"
+                                    BackgroundColor="White"
+                                    Margin="0,0,0,8">
+                                <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                                    <BoxView Grid.Column="0"
+                                             WidthRequest="6"
+                                             HeightRequest="40"
+                                             BackgroundColor="{Binding Color, Converter={StaticResource StringToColorConverter}}"
+                                             VerticalOptions="Center"/>
+                                    <StackLayout Grid.Column="1"
+                                                 Spacing="2"
+                                                 Margin="10,0,0,0">
+                                        <Label Text="{Binding Title}"
+                                               FontSize="15"
+                                               FontAttributes="Bold"
+                                               TextColor="{Binding IsCompleted, Converter={StaticResource BoolToColorConverter}}"
+                                               LineBreakMode="TailTruncation"/>
+                                        <Label Text="{Binding Description}"
+                                               FontSize="12"
+                                               TextColor="{StaticResource NeutralGray}"
+                                               LineBreakMode="TailTruncation"/>
+                                        <StackLayout Orientation="Horizontal" Spacing="8">
+                                            <Label Text="{Binding DueDate, StringFormat='Due: {0:MMM d, yyyy}'}"
+                                                   FontSize="11"
+                                                   TextColor="{StaticResource DueDateText}"/>
+                                            <Label Text="{Binding ProgressText}"
+                                                   FontSize="11"
+                                                   TextColor="{StaticResource ActionBlue}"
+                                                   IsVisible="{Binding HasSubtasks}"/>
+                                        </StackLayout>
+                                    </StackLayout>
+                                    <CheckBox Grid.Column="2"
+                                              IsChecked="{Binding IsCompleted, Mode=TwoWay}"
+                                              VerticalOptions="Center"
+                                              Margin="8,0,4,0"/>
+                                    <Button Grid.Column="3"
+                                            Text="✕"
+                                            Command="{Binding Source={x:Reference self}, Path=BindingContext.DeleteTaskCommand}"
+                                            CommandParameter="{Binding .}"
+                                            BackgroundColor="Transparent"
+                                            TextColor="Red"
+                                            FontSize="16"
+                                            HeightRequest="36"
+                                            WidthRequest="36"
+                                            CornerRadius="18"
+                                            VerticalOptions="Center"/>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </CollectionView.ItemTemplate>
+                </CollectionView>
+
+                <!-- Selected Task Details -->
+                <Border BackgroundColor="White"
+                        Stroke="Gray"
+                        StrokeShape="RoundRectangle4"
+                        Padding="16"
+                        IsVisible="{Binding SelectedTask, Converter={StaticResource NullToBoolConverter}}">
+                    <StackLayout Spacing="8">
+                        <Label Text="Task Details"
+                               FontSize="18"
+                               FontAttributes="Bold"
+                               TextColor="{StaticResource TitleText}"/>
+
+                        <StackLayout Orientation="Horizontal" Spacing="8">
+                                <Button Text="Toggle Complete"
+                                        Command="{Binding ToggleCompletionCommand}"
+                                        BackgroundColor="{StaticResource ActionGreen}"
+                                    TextColor="White"
+                                    CornerRadius="6"
+                                    HeightRequest="36"
+                                    WidthRequest="120"/>
+                                <Button Text="Edit"
+                                        Command="{Binding StartEditingCommand}"
+                                        BackgroundColor="{StaticResource ActionOrange}"
+                                    TextColor="White"
+                                    CornerRadius="6"
+                                    HeightRequest="36"
+                                    WidthRequest="80"/>
+                        </StackLayout>
+
+                        <!-- Subtasks -->
+                            <Label Text="Subtasks"
+                                   FontSize="14"
+                                   FontAttributes="Bold"
+                                   TextColor="{StaticResource SubtaskText}"
+                                   Margin="0,8,0,4"/>
+                        <CollectionView ItemsSource="{Binding SelectedTask.Subtasks}"
+                                        HeightRequest="150">
+                            <CollectionView.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <CheckBox Grid.Column="0"
+                                                  IsChecked="{Binding IsCompleted, Mode=TwoWay}"
+                                                  VerticalOptions="Center"/>
+                                        <Label Grid.Column="1"
+                                               Text="{Binding Title}"
+                                               FontSize="13"
+                                               VerticalOptions="Center"
+                                               Margin="8,0,0,0"
+                                               TextColor="{Binding IsCompleted, Converter={StaticResource BoolToColorConverter}}"/>
+                                        <Button Grid.Column="2"
+                                                Text="✕"
+                                                Command="{Binding Source={x:Reference self}, Path=BindingContext.DeleteSubTaskCommand}"
+                                                CommandParameter="{Binding .}"
+                                                BackgroundColor="Transparent"
+                                                TextColor="Red"
+                                                FontSize="14"
+                                                HeightRequest="32"
+                                                WidthRequest="32"
+                                                VerticalOptions="Center"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </CollectionView.ItemTemplate>
+                        </CollectionView>
+
+                        <StackLayout Orientation="Horizontal" Spacing="8">
+                            <Entry Text="{Binding NewSubTaskTitle}"
+                                   Placeholder="New subtask..."
+                                   HorizontalOptions="FillAndExpand"
+                                   FontSize="13"/>
+                            <Button Text="Add"
+                                    Command="{Binding AddSubTaskCommand}"
+                                    BackgroundColor="{StaticResource ActionBlue}"
+                                    TextColor="White"
+                                    CornerRadius="6"
+                                    HeightRequest="36"
+                                    WidthRequest="60"/>
+                        </StackLayout>
+
+                        <!-- Editing Section -->
+                        <Border BackgroundColor="{StaticResource EditBg}"
+                                Stroke="{StaticResource ActionOrange}"
+                                StrokeShape="RoundRectangle4"
+                                Padding="12"
+                                Margin="0,8,0,0"
+                                IsVisible="{Binding EditingTask, Converter={StaticResource NullToBoolConverter}}">
+                            <StackLayout Spacing="8">
+                                <Label Text="Edit Task"
+                                       FontSize="14"
+                                       FontAttributes="Bold"
+                                       TextColor="{StaticResource ActionOrange}"/>
+                                <Entry Text="{Binding EditingTask.Title}"
+                                       Placeholder="Title"
+                                       FontSize="13"/>
+                                <Entry Text="{Binding EditingTask.Description}"
+                                       Placeholder="Description"
+                                       FontSize="13"/>
+                                <Picker ItemsSource="{Binding ColorNames}"
+                                        SelectedItem="{Binding EditingTask.Color, Mode=TwoWay}"
+                                        Title="Color"
+                                        WidthRequest="140"/>
+                                <StackLayout Orientation="Horizontal" Spacing="8">
+                                    <Button Text="Save"
+                                            Command="{Binding SaveEditingCommand}"
+                                            BackgroundColor="{StaticResource ActionGreen}"
+                                            TextColor="White"
+                                            CornerRadius="6"
+                                            HeightRequest="36"
+                                            WidthRequest="80"/>
+                                    <Button Text="Cancel"
+                                            Command="{Binding CancelEditingCommand}"
+                                            BackgroundColor="{StaticResource NeutralGray}"
+                                            TextColor="White"
+                                            CornerRadius="6"
+                                            HeightRequest="36"
+                                            WidthRequest="80"/>
+                                </StackLayout>
+                            </StackLayout>
+                        </Border>
+                    </StackLayout>
+                </Border>
+
+            </StackLayout>
+        </ScrollView>
+
+        <!-- Status Bar -->
+        <Grid Grid.Row="1"
+              BackgroundColor="White"
+              Padding="12">
+            <Label Text="{Binding StatusMessage}"
+                   FontSize="12"
+                   TextColor="{StaticResource NeutralGray}"
+                   HorizontalOptions="Center"
+                   VerticalOptions="Center"/>
+        </Grid>
+    </Grid>
+</ContentPage>

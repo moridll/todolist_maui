@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="todolist.csproj" />
+  <Project Path="tests\todolist.Tests\todolist.Tests.csproj" />
+</Solution>
