@@ -204,12 +204,14 @@
                         </CollectionView>
 
                         <StackLayout Orientation="Horizontal" Spacing="8">
-                            <Entry Text="{Binding NewSubTaskTitle}"
+                            <Entry x:Name="NewSubTaskEntry"
+                                   Text="{Binding NewSubTaskTitle}"
                                    Placeholder="New subtask..."
                                    HorizontalOptions="FillAndExpand"
                                    FontSize="13"/>
                             <Button Text="Add"
                                     Command="{Binding AddSubTaskCommand}"
+                                    Clicked="OnAddSubTaskClicked"
                                     BackgroundColor="{StaticResource ActionBlue}"
                                     TextColor="White"
                                     CornerRadius="6"

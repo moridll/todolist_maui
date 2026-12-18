@@ -1,4 +1,5 @@
 using System.Windows.Input;
+using Microsoft.Maui.ApplicationModel;
 
 namespace todolist.ViewModels.Base
 {
@@ -67,7 +68,24 @@ namespace todolist.ViewModels.Base
 
         private void RaiseCanExecuteChanged()
         {
-            CanExecuteChanged?.Invoke(this, EventArgs.Empty);
+            void Raise() => CanExecuteChanged?.Invoke(this, EventArgs.Empty);
+
+            try
+            {
+                // MAUI buttons update IsEnabled inside the CanExecuteChanged handler.
+                // After an await (EF/SQLite) we resume on a thread-pool thread, where
+                // raising the event directly is silently ignored by the UI and the
+                // button stays disabled. Marshal the notification to the main thread.
+                if (MainThread.IsMainThread)
+                    Raise();
+                else
+                    MainThread.BeginInvokeOnMainThread(Raise);
+            }
+            catch
+            {
+                // Non-MAUI environments (unit tests): no main thread context.
+                Raise();
+            }
         }
     }
 }

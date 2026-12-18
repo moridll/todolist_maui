@@ -28,5 +28,13 @@ namespace todolist
                 _scope = null;
             };
         }
+
+        // Drop focus after adding a subtask so the soft keyboard closes.
+        // Otherwise a tap right after "Add" (e.g. on a delete button) can be
+        // swallowed by IME/focus handling and look like a dead button.
+        private void OnAddSubTaskClicked(object? sender, EventArgs e)
+        {
+            NewSubTaskEntry.Unfocus();
+        }
     }
 }

@@ -27,6 +27,10 @@ namespace todolist.ViewModels
         private string _newSubTaskTitle = string.Empty;
         private bool _isBusy;
         private string _statusMessage = string.Empty;
+        private bool _suppressAutoPersist;
+
+        private readonly HashSet<TaskItem> _subscribedTasks = new();
+        private readonly HashSet<SubTask> _subscribedSubTasks = new();
 
         public TaskListViewModel(ITaskService taskService)
         {
@@ -34,7 +38,7 @@ namespace todolist.ViewModels
 
             LoadTasksCommand = new AsyncCommand(async () => await LoadTasksAsync(), CanLoadTasks);
             AddTaskCommand = new AsyncCommand(async () => await AddTaskAsync(), CanAddTask);
-            DeleteTaskCommand = new AsyncCommand(async () => await DeleteTaskAsync(), CanDeleteTask);
+            DeleteTaskCommand = new AsyncCommand(async t => await DeleteTaskAsync(t), CanDeleteTask);
             ToggleCompletionCommand = new AsyncCommand(async () => await ToggleCompletionAsync(), CanToggleCompletion);
             FilterTasksCommand = new AsyncCommand(async () => await FilterTasksAsync(), CanFilterTasks);
             StartEditingCommand = new AsyncCommand(() => StartEditing(), CanStartEditing);
@@ -119,7 +123,15 @@ namespace todolist.ViewModels
         public bool IsBusy
         {
             get => _isBusy;
-            set => SetProperty(ref _isBusy, value);
+            set
+            {
+                if (SetProperty(ref _isBusy, value))
+                {
+                    // Button enabled state depends on IsBusy, so commands must be
+                    // re-evaluated whenever it changes.
+                    _ = UpdateCommands();
+                }
+            }
         }
 
         public string StatusMessage
@@ -173,14 +185,7 @@ namespace todolist.ViewModels
                 Tasks = await _taskService.GetAllTasksAsync();
 
                 foreach (var task in Tasks)
-                {
-                    task.PropertyChanged += OnTaskPropertyChanged;
-                    if (task.Subtasks != null)
-                    {
-                        foreach (var s in task.Subtasks)
-                            s.PropertyChanged += OnSubTaskPropertyChanged;
-                    }
-                }
+                    SubscribeTask(task);
 
                 StatusMessage = $"Loaded {Tasks.Count} task(s).";
             }
@@ -213,12 +218,7 @@ namespace todolist.ViewModels
 
                 await _taskService.AddTaskAsync(task);
 
-                task.PropertyChanged += OnTaskPropertyChanged;
-                if (task.Subtasks != null)
-                {
-                    foreach (var s in task.Subtasks)
-                        s.PropertyChanged += OnSubTaskPropertyChanged;
-                }
+                SubscribeTask(task);
                 Tasks.Add(task);
 
                 NewTaskTitle = string.Empty;
@@ -238,18 +238,25 @@ namespace todolist.ViewModels
             }
         }
 
-        private async Task DeleteTaskAsync()
+        private async Task DeleteTaskAsync(object? parameter)
         {
-            if (SelectedTask == null) return;
+            var task = parameter as TaskItem;
+            if (task == null) return;
 
             try
             {
                 IsBusy = true;
                 StatusMessage = "Deleting task...";
 
-                var task = SelectedTask;
                 await _taskService.DeleteTaskAsync(task.Id);
                 Tasks.Remove(task);
+
+                // Drop stale state that pointed at the deleted task, otherwise the
+                // details panel keeps showing it and its buttons stay enabled.
+                if (ReferenceEquals(SelectedTask, task))
+                    SelectedTask = null;
+                if (EditingTask != null && EditingTask.Id == task.Id)
+                    EditingTask = null;
 
                 StatusMessage = "Task deleted.";
             }
@@ -272,8 +279,12 @@ namespace todolist.ViewModels
                 IsBusy = true;
                 StatusMessage = "Updating task...";
 
-                SelectedTask.IsCompleted = !SelectedTask.IsCompleted;
-                await _taskService.UpdateTaskAsync(SelectedTask);
+                var task = SelectedTask;
+                // Suppress the auto-persist handler: this method persists explicitly,
+                // otherwise two SaveChanges run concurrently on the same DbContext.
+                _suppressAutoPersist = true;
+                task.IsCompleted = !task.IsCompleted;
+                await _taskService.UpdateTaskAsync(task);
 
                 StatusMessage = "Task status updated.";
             }
@@ -283,6 +294,7 @@ namespace todolist.ViewModels
             }
             finally
             {
+                _suppressAutoPersist = false;
                 IsBusy = false;
             }
         }
@@ -305,14 +317,7 @@ namespace todolist.ViewModels
                 }
 
                 foreach (var task in filtered)
-                {
-                    task.PropertyChanged += OnTaskPropertyChanged;
-                    if (task.Subtasks != null)
-                    {
-                        foreach (var s in task.Subtasks)
-                            s.PropertyChanged += OnSubTaskPropertyChanged;
-                    }
-                }
+                    SubscribeTask(task);
 
                 Tasks = new ObservableCollection<TaskItem>(filtered);
                 StatusMessage = $"Showing {filtered.Count} of {allTasks.Count} tasks.";
@@ -344,7 +349,15 @@ namespace todolist.ViewModels
                 };
 
                 await _taskService.AddSubTaskAsync(sub);
-                sub.PropertyChanged += OnSubTaskPropertyChanged;
+                SubscribeSubTask(sub);
+
+                // EF does not reliably fix up the inverse navigation for new
+                // entities, so add the subtask explicitly and refresh the
+                // progress label (ProgressText/HasSubtasks are not INPC on
+                // collection changes).
+                if (!SelectedTask.Subtasks.Contains(sub))
+                    SelectedTask.Subtasks.Add(sub);
+                SelectedTask.OnSubtasksChanged();
 
                 NewSubTaskTitle = string.Empty;
                 StatusMessage = "Subtask added.";
@@ -359,9 +372,8 @@ namespace todolist.ViewModels
             }
         }
 
-        private async Task DeleteSubTaskAsync(object sub)
+        private async Task DeleteSubTaskAsync(object? sub)
         {
-            if (SelectedTask == null) return;
             var s = sub as SubTask;
             if (s == null) return;
 
@@ -371,7 +383,15 @@ namespace todolist.ViewModels
                 StatusMessage = "Deleting subtask...";
 
                 await _taskService.DeleteSubTaskAsync(s.Id);
-                SelectedTask.Subtasks.Remove(s);
+
+                // EF may have already removed the item from the tracked parent's
+                // collection; remove it explicitly only if still present and
+                // refresh the progress label.
+                var owner = s.Task ?? SelectedTask;
+                if (owner != null && owner.Subtasks.Contains(s))
+                    owner.Subtasks.Remove(s);
+                owner?.OnSubtasksChanged();
+
                 StatusMessage = "Subtask deleted.";
             }
             catch (Exception ex)
@@ -386,6 +406,9 @@ namespace todolist.ViewModels
 
         private void OnTaskPropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
+            if (_suppressAutoPersist)
+                return;
+
             if (sender is TaskItem task)
             {
                 if (e.PropertyName == nameof(TaskItem.IsCompleted))
@@ -460,7 +483,7 @@ namespace todolist.ViewModels
 
         private bool CanLoadTasks() => !IsBusy;
         private bool CanAddTask() => !IsBusy && !string.IsNullOrWhiteSpace(NewTaskTitle);
-        private bool CanDeleteTask() => !IsBusy && SelectedTask != null;
+        private bool CanDeleteTask(object? task) => !IsBusy && task is TaskItem;
         private bool CanToggleCompletion() => !IsBusy && SelectedTask != null;
         private bool CanFilterTasks() => !IsBusy;
         private bool CanStartEditing() => !IsBusy && SelectedTask != null && EditingTask == null;
@@ -473,6 +496,28 @@ namespace todolist.ViewModels
         private bool CanDeleteSubTask(object? obj)
         {
             return !IsBusy && SelectedTask != null && obj is SubTask;
+        }
+
+        // Subscribes PropertyChanged handlers exactly once per entity. The same
+        // tracked instances are re-queried on every load/filter, so naive
+        // re-subscription would attach duplicate handlers and persist every
+        // change twice.
+        private void SubscribeTask(TaskItem task)
+        {
+            if (!_subscribedTasks.Add(task))
+                return;
+
+            task.PropertyChanged += OnTaskPropertyChanged;
+            foreach (var s in task.Subtasks)
+                SubscribeSubTask(s);
+        }
+
+        private void SubscribeSubTask(SubTask sub)
+        {
+            if (!_subscribedSubTasks.Add(sub))
+                return;
+
+            sub.PropertyChanged += OnSubTaskPropertyChanged;
         }
 
         private Task UpdateCommands()
